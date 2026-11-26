@@ -41,7 +41,7 @@ Swift 5 / AppKit / SQLite3 / ApplicationServices / AppleScript（辅助 UI 脚�
 
 ## Repository contents
 
-- `BatchTagMenu.app/` — 当前本机已安装构建的 `.app`，与本机 Swift 源码、可执行文件和图标资源逐字节一致
+- `BatchTagMenu.app/` — 另一会话上传的 `.app`；Swift、可执行文件和 Assets.car 与本机当前版本一致，但 Info.plist 的 bundle id 不同（`com.batchtag.helper` vs `com.zot.batchtag.helper`）
 - `src/BatchTagMenu.swift` — 主程序：原生玻璃菜单 + 打标签引擎
 - `software/BatchTagMenu-source.zip` — 软件本体：Swift 源码、Python 辅助脚本、AppleScript、精简 `.app`
 - `src/AppIcon.icon/` — 最新 macOS 27 文件夹造型图标的 Icon Composer 源文件
@@ -64,7 +64,7 @@ xcrun actool AppIcon.icon --compile carout --app-icon AppIcon \
   --output-partial-info-plist carout/partial.plist
 ```
 
-`src/build_macos_icon_layers_v7.py` 保留为原始生成脚本，其中路径对应制作机；跨机器重建请使用上面的 `actool` 命令。仓库内 `.app` 仍与本机当前安装版一致，v7 图标资源单独提供，供下一次重新打包使用。
+`src/build_macos_icon_layers_v7.py` 保留为原始生成脚本，其中路径对应制作机；跨机器重建请使用上面的 `actool` 命令。仓库内 `.app` 的 Swift、可执行文件和 Assets.car 与本机当前安装版一致，但 Info.plist 的 bundle id 不同；v7 图标资源单独提供，供下一次重新打包使用。
 
 ## Author
 
