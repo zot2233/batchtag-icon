@@ -41,17 +41,30 @@ Swift 5 / AppKit / SQLite3 / ApplicationServices / AppleScript（辅助 UI 脚�
 
 ## Repository contents
 
-- `assets/批量打标签_V1.0_macOS-1024@1x.png` — V1.0 应用图标，1024×1024，由 Apple Icon Composer 官方导出
-- `software/BatchTagMenu-source.zip` — 软件本体：Swift 源码、Python 辅助脚本、AppleScript、精简 .app
-- `BatchTagMenu.swift` — 主程序：原生玻璃菜单 + 打标签引擎
+- `BatchTagMenu.app/` — 当前本机已安装构建的 `.app`，与本机 Swift 源码、可执行文件和图标资源逐字节一致
+- `src/BatchTagMenu.swift` — 主程序：原生玻璃菜单 + 打标签引擎
+- `software/BatchTagMenu-source.zip` — 软件本体：Swift 源码、Python 辅助脚本、AppleScript、精简 `.app`
+- `src/AppIcon.icon/` — 最新 macOS 27 文件夹造型图标的 Icon Composer 源文件
+- `build/Assets.car`、`build/AppIcon.icns` — 最新图标编译产物
+- `preview/icon-1024.png` — 最新图标 1024×1024 预览
+- `assets/批量打标签_V1.0_macOS-1024@1x.png` — 旧版 V1.0 图标预览
 
-## Icon specs (V1.0)
+## macOS 27 icon source (v7)
 
-- 文件夹：macOS 系统原件 `GenericFolderIcon.icns`（空文件夹）
-- 标签：SF Symbols `tag.fill`，系统蓝，位置与比例按参考图对齐
-- 平台：iOS/macOS（Shared）+ watchOS，Display P3 if untagged
-- 效果：Liquid Glass Generation 27，官方 squircle
-- 验收：左右留白 131/131 px；文件夹与标签交界无白线；底部无横线
+- 文件夹：系统 `GenericFolderIcon` 轮廓，前后片合并为单层，避免 Liquid Glass 在接缝产生白线
+- 标签：单一 slate-blue 价格标签，宽约为文件夹宽的 `0.4219`，中心 `(0.4958, 0.5959)`，长轴约 `135°`
+- 配色：iPhone 深色「文件」图标的深蓝；浅色外观沿用同一深蓝
+- 管线：Icon Composer `.icon` → `actool` → `Assets.car` + `AppIcon.icns`
+
+```bash
+cd src
+mkdir -p carout
+xcrun actool AppIcon.icon --compile carout --app-icon AppIcon \
+  --platform macosx --target-device mac --minimum-deployment-target 27.0 \
+  --output-partial-info-plist carout/partial.plist
+```
+
+`src/build_macos_icon_layers_v7.py` 保留为原始生成脚本，其中路径对应制作机；跨机器重建请使用上面的 `actool` 命令。仓库内 `.app` 仍与本机当前安装版一致，v7 图标资源单独提供，供下一次重新打包使用。
 
 ## Author
 
