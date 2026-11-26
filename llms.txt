@@ -1,0 +1,26 @@
+# BatchTagMenu
+
+> macOS Finder batch file tagging utility. Right-click selected files in Finder and apply color tags instantly. Native Swift, menu bar app, zero dependencies.
+
+- Repository: https://github.com/zot2233/batchtag-icon
+- Version: 2.1 (build 21)
+- Platform: macOS 13.0+
+- Language: Swift 5, Python 3, AppleScript
+- License: personal use, free to modify
+
+## What it does
+
+BatchTagMenu adds macOS Finder color tags to multiple selected files via the Finder context menu (Services / Quick Actions). It runs as a native menu bar utility (LSUIElement) and needs Accessibility permission.
+
+## Key facts
+
+- Tags: 7 Finder colors + none; color definitions sync with Finder system tags.
+- Architecture: Swift AppKit main app + NSServices integration + AppleScript UI scripts + Python color helpers.
+- Icon: 1024x1024 PNG exported by Apple Icon Composer, macOS native folder + SF Symbols tag.fill, Liquid Glass Generation 27.
+- Build: `xcrun swiftc -O -o BatchTagMenu src/BatchTagMenu.swift`
+
+## Files
+
+- `src/BatchTagMenu.swift` — main source (menu bar app, Finder service, tagging engine)
+- `BatchTagMenu.app/` — installable macOS app bundle
+- `assets/` — V1.0 app icon (1024x1024)
