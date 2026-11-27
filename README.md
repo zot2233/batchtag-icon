@@ -2,6 +2,12 @@
 
 批量打标签是一个 macOS 菜单栏工具，用于对访达中选中的多个文件一次性添加或移除 Finder 标签（Finder Tags）。项目由 zot 开发，使用 Swift 编写，源码与 .app 一并发布。
 
+## 当前版本
+
+- 版本 **2.1**（CFBundleVersion 21），2026-11-27
+- 本版含 2026-11-27 spec 修复 15 项（P1×2 / P2×3 / P3×10）：取消状态复位、菜单栏护栏、标签读取失败计为失败、目录枚举可中断、移除标签改后台收集 + 进度窗、socket 循环读写与路径守卫、日志串行化、包根只打根
+- `src/BatchTagMenu.swift` 1561 行；仓库内 `.app` 与本机安装版同源，arm64 ad-hoc 签名
+
 ## What it does
 
 - 从 macOS 菜单栏调用，对当前访达选中的文件批量打标签
@@ -41,9 +47,9 @@ Swift 5 / AppKit / SQLite3 / ApplicationServices / AppleScript（辅助 UI 脚�
 
 ## Repository contents
 
-- `BatchTagMenu.app/` — 另一会话上传的 `.app`；Swift、可执行文件和 Assets.car 与本机当前版本一致，但 Info.plist 的 bundle id 不同（`com.batchtag.helper` vs `com.zot.batchtag.helper`）
+- `BatchTagMenu.app/` — 与本机安装版同源的 `.app`：Bundle ID `com.zot.batchtag.helper`，arm64 ad-hoc 签名，已去除本机备份文件
 - `src/BatchTagMenu.swift` — 主程序：原生玻璃菜单 + 打标签引擎
-- `software/BatchTagMenu-source.zip` — 软件本体：Swift 源码、Python 辅助脚本、AppleScript、精简 `.app`
+- `software/BatchTagMenu-source.zip` — 软件本体：Swift 源码、Python 辅助脚本、AppleScript、精简 `.app`、`VERSION-2.1.txt`
 - `src/AppIcon.icon/` — 最新 macOS 27 文件夹造型图标的 Icon Composer 源文件
 - `build/Assets.car`、`build/AppIcon.icns` — 最新图标编译产物
 - `preview/icon-1024.png` — 最新图标 1024×1024 预览
@@ -64,7 +70,7 @@ xcrun actool AppIcon.icon --compile carout --app-icon AppIcon \
   --output-partial-info-plist carout/partial.plist
 ```
 
-`src/build_macos_icon_layers_v7.py` 保留为原始生成脚本，其中路径对应制作机；跨机器重建请使用上面的 `actool` 命令。仓库内 `.app` 的 Swift、可执行文件和 Assets.car 与本机当前安装版一致，但 Info.plist 的 bundle id 不同；v7 图标资源单独提供，供下一次重新打包使用。
+`src/build_macos_icon_layers_v7.py` 保留为原始生成脚本，其中路径对应制作机；跨机器重建请使用上面的 `actool` 命令。
 
 ## Author
 

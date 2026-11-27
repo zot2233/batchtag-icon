@@ -26,10 +26,13 @@ func nsColor(_ c: Int) -> NSColor {
 }
 
 // 运行留痕：记下每次被谁带着什么参数启动，便于现场排错
+// 日志锁：引擎后台线程与主线程都会追加日志，串行化避免行交错
+let kLogLock = NSLock()
 func trace(_ s: String) {
     let f = DateFormatter()
     f.dateFormat = "yyyy-MM-dd HH:mm:ss.SSS"
     let line = "[\(f.string(from: Date()))] \(s)\n"
+    kLogLock.lock(); defer { kLogLock.unlock() }
     if let h = FileHandle(forWritingAtPath: kLogPath) {
         h.seekToEndOfFile()
         h.write(line.data(using: .utf8)!)
@@ -225,7 +228,8 @@ func finderRowAnchor() -> CGPoint? {
             // 首选：让访达自己滚到这一项，保证那一行真的在视野里
             let pr = Process()
             pr.executableURL = URL(fileURLWithPath: "/usr/bin/osascript")
-            pr.arguments = ["-e", "tell application \"Finder\" to reveal (POSIX file \"\(hint)\" as alias)"]
+            let escHint = hint.replacingOccurrences(of: "\\", with: "\\\\").replacingOccurrences(of: "\"", with: "\\\"")
+            pr.arguments = ["-e", "tell application \"Finder\" to reveal (POSIX file \"\(escHint)\" as alias)"]
             try? pr.run(); pr.waitUntilExit()
             usleep(120_000)
             trace("行不在视野，已让访达 reveal 该项")
@@ -273,7 +277,13 @@ enum Engine {
         }
         var buf = [UInt8](repeating: 0, count: size)
         let n = getxattr(path, kTagAttr, &buf, size, 0, 0)
-        if n <= 0 { return [] }
+        // 读失败必须抛错计 fail，不能当「无标签」返回空——否则 apply 会拿空列表覆盖掉旧标签
+        if n < 0 {
+            let e = errno
+            if e == ENOATTR { return [] }
+            throw NSError(domain: NSPOSIXErrorDomain, code: Int(e))
+        }
+        if n == 0 { return [] }
         guard let list = try? PropertyListSerialization.propertyList(from: Data(buf[0..<n]), options: [], format: nil) as? [String] else { return [] }
         return list
     }
@@ -289,10 +299,12 @@ enum Engine {
         var out = [root]
         var errs = 0
         let keys: Set<URLResourceKey> = [.isDirectoryKey, .isSymbolicLinkKey, .isPackageKey]
+        // 根目录本身是包（如 .app）时与子级包同口径：只打根，不深入内部
+        let rootPkg = (try? URL(fileURLWithPath: root).resourceValues(forKeys: [.isPackageKey]))?.isPackage == true
         // errorHandler 返回 true＝跳过这一条继续，别让一次读失败把整棵子树提前截断
-        if let en = FileManager.default.enumerator(at: URL(fileURLWithPath: root), includingPropertiesForKeys: Array(keys), options: [], errorHandler: { _, _ in errs += 1; return true }) {
+        if !rootPkg, let en = FileManager.default.enumerator(at: URL(fileURLWithPath: root), includingPropertiesForKeys: Array(keys), options: [], errorHandler: { _, _ in errs += 1; return true }) {
             for case let u as URL in en {
-                if out.count >= maxPaths { break }
+                if cancel || out.count >= maxPaths { break }
                 guard let rv = try? u.resourceValues(forKeys: keys), rv.isSymbolicLink != true else { continue }
                 if rv.isDirectory == true {
                     if deep { out.append(u.path) }
@@ -312,7 +324,9 @@ enum Engine {
         var tick = 0
         var errs = 0
         let keys: Set<URLResourceKey> = [.isDirectoryKey, .isSymbolicLinkKey, .isPackageKey]
-        if let en = FileManager.default.enumerator(at: URL(fileURLWithPath: root), includingPropertiesForKeys: Array(keys), options: [], errorHandler: { _, _ in errs += 1; return true }) {
+        // 与 targets 同口径：根目录是包时只数根
+        let rootPkg = (try? URL(fileURLWithPath: root).resourceValues(forKeys: [.isPackageKey]))?.isPackage == true
+        if !rootPkg, let en = FileManager.default.enumerator(at: URL(fileURLWithPath: root), includingPropertiesForKeys: Array(keys), options: [], errorHandler: { _, _ in errs += 1; return true }) {
             for case let u as URL in en {
                 if n >= maxPaths || cancel { break }
                 guard let rv = try? u.resourceValues(forKeys: keys), rv.isSymbolicLink != true else { continue }
@@ -357,9 +371,12 @@ enum Engine {
                 do {
                     let tags = try readTags(path)
                     let others = tags.filter { $0.split(separator: "\n", maxSplits: 1, omittingEmptySubsequences: false).first.map(String.init) != tag }
-                    if tags.count == others.count + 1, tags.first == desired { res.skip += 1; continue }
-                    try writeTags(path, [desired] + others)
-                    res.ok += 1
+                    if tags.count == others.count + 1, tags.first == desired {
+                        res.skip += 1   // 跳过也计入进度（与 clear/remove 同口径），否则进度条到不了 100%
+                    } else {
+                        try writeTags(path, [desired] + others)
+                        res.ok += 1
+                    }
                 } catch {
                     res.fail += 1; res.failures.append((path, "\(error)"))
                 }
@@ -424,11 +441,73 @@ enum Engine {
         return res
     }
 
+    /// 收集选定范围内的现有标签名（忽略颜色），供「移除指定标签」弹窗选择
+    static func collectTagNames(deep: Bool, folders: [String], progress: ((Int) -> Void)? = nil) -> [String] {
+        var names: [String] = []
+        var seen = Set<String>()
+        var cnt = 0
+        for root in folders {
+            var isDir: ObjCBool = false
+            guard FileManager.default.fileExists(atPath: root, isDirectory: &isDir), isDir.boolValue else { continue }
+            for path in targets(root: root, deep: deep) {
+                if cancel { break }
+                cnt += 1
+                if cnt % 200 == 0 { progress?(cnt) }
+                guard let tags = try? readTags(path) else { continue }
+                for t in tags {
+                    let n = String(t.split(separator: "\n", maxSplits: 1, omittingEmptySubsequences: false).first ?? "")
+                    if !n.isEmpty, seen.insert(n).inserted { names.append(n) }
+                }
+            }
+        }
+        return names.sorted()
+    }
+
+    /// 只移除指定标签（按名字匹配，忽略颜色），其余标签保留；本来没有的跳过
+    static func removeTag(name: String, deep: Bool, folders: [String], progress: ((Int, String) -> Void)? = nil) -> Result {
+        var res = Result()
+        var cnt = 0
+        for root in folders {
+            var isDir: ObjCBool = false
+            guard FileManager.default.fileExists(atPath: root, isDirectory: &isDir), isDir.boolValue else {
+                res.fail += 1; res.failures.append((root, "不是文件夹")); continue
+            }
+            for path in targets(root: root, deep: deep) {
+                if cancel { return res }
+                do {
+                    let tags = try readTags(path)
+                    let kept = tags.filter {
+                        String($0.split(separator: "\n", maxSplits: 1, omittingEmptySubsequences: false).first ?? "") != name
+                    }
+                    if kept.count == tags.count {
+                        res.skip += 1
+                    } else {
+                        if kept.isEmpty {
+                            if removexattr(path, kTagAttr, 0) != 0 && errno != ENOATTR {
+                                throw NSError(domain: NSPOSIXErrorDomain, code: Int(errno))
+                            }
+                        } else {
+                            try writeTags(path, kept)
+                        }
+                        res.ok += 1
+                    }
+                } catch {
+                    res.fail += 1; res.failures.append((path, "\(error)"))
+                }
+                cnt += 1
+                if cnt % 100 == 0 { progress?(cnt, path) }
+            }
+        }
+        if !res.failures.isEmpty { log(tag: "移除标签「\(name)」", res.failures) }
+        return res
+    }
+
     static func log(tag: String, _ failures: [(String, String)]) {
         let f = DateFormatter(); f.dateFormat = "yyyy-MM-dd HH:mm:ss"
         var text = "\n[\(f.string(from: Date()))] 标签「\(tag)」失败 \(failures.count) 个\n"
         for (p, m) in failures { text += "  \(p) | \(m)\n" }
         let data = text.data(using: .utf8) ?? Data()
+        kLogLock.lock(); defer { kLogLock.unlock() }
         if let h = FileHandle(forWritingAtPath: kLogPath) {
             h.seekToEndOfFile(); h.write(data); h.closeFile()
         } else {
@@ -461,6 +540,7 @@ final class TagRowView: NSView {
 
     override func updateTrackingAreas() {
         super.updateTrackingAreas()
+        for ta in trackingAreas { removeTrackingArea(ta) }   // 先删旧再加，避免重复累积
         let opts: NSTrackingArea.Options = [.mouseEnteredAndExited, .mouseMoved, .activeAlways, .inVisibleRect]
         addTrackingArea(NSTrackingArea(rect: .zero, options: opts, owner: self))
     }
@@ -562,6 +642,7 @@ final class ActionRowView: NSView {
     required init?(coder: NSCoder) { fatalError() }
     override func updateTrackingAreas() {
         super.updateTrackingAreas()
+        for ta in trackingAreas { removeTrackingArea(ta) }   // 先删旧再加，避免重复累积
         let opts: NSTrackingArea.Options = [.mouseEnteredAndExited, .mouseMoved, .activeAlways, .inVisibleRect]
         addTrackingArea(NSTrackingArea(rect: .zero, options: opts, owner: self))
     }
@@ -681,6 +762,9 @@ final class Controller: NSObject {
     var picked: TagDef?
     var wantCustom = false
     var wantClear = false
+    var wantRemove = false
+    /// 菜单栏直达清除：不弹面板，固定含子文件夹，走与面板任务同一套护栏/进度/回执
+    var directClear = false
     private var window: PickerWindow?
     private var outsideMon: Any?
     private var escMon: Any?
@@ -753,6 +837,11 @@ end tell
         heights.append(32)
         rows.append(ActionRowView(title: "自定标签…", width: width) { [weak self] in
             self?.wantCustom = true
+            self?.closePanel()
+        })
+        heights.append(26)
+        rows.append(ActionRowView(title: "移除指定标签…", icon: "tag.slash", width: width) { [weak self] in
+            self?.wantRemove = true
             self?.closePanel()
         })
         heights.append(26)
@@ -893,6 +982,49 @@ end tell
         return TagDef(name: name, color: pop.indexOfSelectedItem)
     }
 
+    /// 从所选文件夹现有标签里挑一个来移除（只删这一种，其余保留）
+    private func askRemoveTag() -> String? {
+        // 收集标签是扫盘重活：挪到后台 + 模态进度窗（带停止钮），避免主线程在外置卷上卡死
+        Engine.cancel = false
+        var names: [String] = []
+        let pbox = ProgressBox(title: "正在收集标签…")
+        pbox.label.stringValue = "正在收集标签…（点“停止”可中断）"
+        pbox.w.makeKeyAndOrderFront(nil)
+        let deep = UserDefaults.standard.bool(forKey: "scopeDeep")
+        DispatchQueue.global(qos: .userInitiated).async {
+            names = Engine.collectTagNames(deep: deep, folders: self.folders) { n in
+                DispatchQueue.main.async { pbox.label.stringValue = "正在收集标签… 已扫 \(n) 个（点“停止”可中断）" }
+            }
+            DispatchQueue.main.async {
+                pbox.w.close()
+                NSApp.stopModal()
+            }
+        }
+        NSApp.runModal(for: pbox.w)
+        let stopped = Engine.cancel
+        Engine.cancel = false
+        if stopped { return nil }
+        guard !names.isEmpty else {
+            let a = NSAlert()
+            a.messageText = "没有可移除的标签"
+            a.informativeText = "所选文件夹及其范围内没有找到任何标签。"
+            a.runModal()
+            return nil
+        }
+        let a = NSAlert()
+        a.messageText = "移除指定标签"
+        a.informativeText = "选一个标签，从所选文件夹中移除；其余标签保留。"
+        a.addButton(withTitle: "取消")
+        a.addButton(withTitle: "移除")
+        let pop = NSPopUpButton(frame: NSRect(x: 0, y: 0, width: 240, height: 24), pullsDown: false)
+        pop.addItems(withTitles: names)
+        let box = NSView(frame: NSRect(x: 0, y: 0, width: 240, height: 24))
+        box.addSubview(pop)
+        a.accessoryView = box
+        guard a.runModal() == .alertSecondButtonReturn else { return nil }
+        return pop.titleOfSelectedItem
+    }
+
     private func report(tag: TagDef, res: Engine.Result) {
         let colourText = tag.color > 0 ? "颜色：\(colorName(tag.color))" : "未设颜色"
         if res.fail > 0 {
@@ -909,6 +1041,8 @@ end tell
     }
 
     func run() {
+        // 护栏：同一时刻只允许一个任务，挡住菜单栏等入口在任务进行中重复启动
+        if Controller.active != nil { trace("已有面板或任务在跑，忽略本次启动"); return }
         Controller.active = self
         t0 = CFAbsoluteTimeGetCurrent()
         trace("启动 argv=\(CommandLine.arguments.dropFirst()) home=\(NSHomeDirectory())")
@@ -921,8 +1055,8 @@ end tell
             // 测试用：不弹菜单，直接按名字选标签
             let all = TagStore.customTags(defs: TagStore.definitions())
             picked = all.first { $0.name == pickName }
-        } else if env["BATCHTAG_CLEAR"] == "1" {
-            // 测试用：不弹菜单，直接走清除
+        } else if env["BATCHTAG_CLEAR"] == "1" || directClear {
+            // 测试用／菜单栏直达：不弹菜单，直接走清除
             wantClear = true
         } else {
             // 访达点「服务」时鼠标键还没松，等按键松开、访达菜单收起后再弹，避免被同一个 mouse-up 关掉
@@ -935,15 +1069,16 @@ end tell
             present()
             trace("面板已关闭，选择=\(picked?.name ?? "无") 清除=\(wantClear)")
         }
-        let deep = UserDefaults.standard.bool(forKey: "scopeDeep")
+        let deep = directClear ? true : UserDefaults.standard.bool(forKey: "scopeDeep")
         var choice = picked
         if wantCustom { choice = askCustom() }
         let doClear = wantClear
-        guard doClear || choice != nil else { Controller.active = nil; return }
+        let removeName = wantRemove ? askRemoveTag() : nil
+        guard doClear || choice != nil || removeName != nil else { Controller.active = nil; return }
         lastEventHadChoice = true
         // 重活一律挪到后台：外置卷（exFAT／SMB）上 getxattr 会长时间阻塞，放主线程会整机卡死
         Engine.cancel = false
-        let box = ProgressBox(title: doClear ? "正在清除标签…" : "正在打标签…")
+        let box = ProgressBox(title: doClear ? "正在清除标签…" : (removeName != nil ? "正在移除标签…" : "正在打标签…"))
         box.w.makeKeyAndOrderFront(nil)
         DispatchQueue.global(qos: .userInitiated).async {
             // 第一步：统计路径数（同一套跳过规则），这一步最慢的是目录遍历，进度条此时转圈
@@ -957,7 +1092,9 @@ end tell
             }
             let tag: TagDef? = doClear ? nil : choice
             let res: Engine.Result
-            if let t = tag {
+            if let n = removeName {
+                res = Engine.removeTag(name: n, deep: deep, folders: self.folders, progress: prog)
+            } else if let t = tag {
                 res = Engine.apply(tag: t.name, color: t.color, deep: deep, folders: self.folders, progress: prog)
             } else {
                 res = Engine.clear(deep: deep, folders: self.folders, progress: prog)
@@ -965,19 +1102,21 @@ end tell
             DispatchQueue.main.async {
                 box.w.close()
                 Controller.active = nil
-                if Engine.cancel {
+                let stopped = Engine.cancel
+                Engine.cancel = false   // 任务结束即复位：残留 true 会静默短路下一次「移除指定标签」与菜单栏清除
+                if stopped {
                     let a = NSAlert()
                     a.messageText = "已停止"
                     a.informativeText = "处理到一半被停止：已改 \(res.ok) 个、跳过 \(res.skip) 个、失败 \(res.fail) 个。"
                     a.runModal()
                     return
                 }
-                self.finish(doClear: doClear, tag: tag, res: res)
+                self.finish(doClear: doClear, tag: tag, removeName: removeName, res: res)
             }
         }
     }
 
-    private func finish(doClear: Bool, tag: TagDef?, res: Engine.Result) {
+    private func finish(doClear: Bool, tag: TagDef?, removeName: String?, res: Engine.Result) {
         if doClear {
             trace("清除完成 ok=\(res.ok) skip=\(res.skip) fail=\(res.fail)")
             if res.fail > 0 {
@@ -987,6 +1126,21 @@ end tell
                 a.runModal()
             } else {
                 let script = "display notification \"清掉 \(res.ok) 个，本来没有标签 \(res.skip) 个\" with title \"标签已清除\""
+                let p = Process(); p.executableURL = URL(fileURLWithPath: "/usr/bin/osascript"); p.arguments = ["-e", script]
+                try? p.run()
+            }
+            return
+        }
+        if let n = removeName {
+            trace("移除完成 tag=\(n) ok=\(res.ok) skip=\(res.skip) fail=\(res.fail)")
+            if res.fail > 0 {
+                let a = NSAlert()
+                a.messageText = "移除完成，但有 \(res.fail) 个没成功"
+                a.informativeText = "标签「\(n)」已移除 \(res.ok) 个，本来没有 \(res.skip) 个。\n失败明细已记在：\n\(kLogPath)"
+                a.runModal()
+            } else {
+                let esc = { (s: String) -> String in s.replacingOccurrences(of: "\\", with: "\\\\").replacingOccurrences(of: "\"", with: "\\\"") }
+                let script = "display notification \"移除 \(res.ok) 个，本来没有 \(res.skip) 个\" with title \"标签「\(esc(n))」已移除\""
                 let p = Process(); p.executableURL = URL(fileURLWithPath: "/usr/bin/osascript"); p.arguments = ["-e", script]
                 try? p.run()
             }
@@ -1040,6 +1194,7 @@ func shouldIgnoreEvent(_ sig: String) -> (Bool, String) {
 }
 
 func sendToServer(_ paths: [String]) -> Bool {
+    guard kSockPath.utf8.count <= 103 else { trace("socket 路径超 103 字节，无法连接：\(kSockPath)"); return false }
     let fd = socket(AF_UNIX, SOCK_STREAM, 0)
     if fd < 0 { return false }
     defer { close(fd) }
@@ -1050,12 +1205,19 @@ func sendToServer(_ paths: [String]) -> Bool {
         }
     }
     if r != 0 { return false }
-    let payload = paths.joined(separator: "\n") + "\n"
-    _ = payload.withCString { write(fd, $0, Int(strlen($0))) }
+    // 循环写完整报文：单次 write 在大报文（路径多/长）时可能只写一部分
+    let bytes = Array((paths.joined(separator: "\n") + "\n").utf8)
+    var sent = 0
+    while sent < bytes.count {
+        let n = bytes[sent...].withUnsafeBufferPointer { write(fd, $0.baseAddress, $0.count) }
+        if n <= 0 { return false }
+        sent += n
+    }
     return true
 }
 
 func startServer(_ handler: @escaping ([String]) -> Void) {
+    guard kSockPath.utf8.count <= 103 else { trace("常驻监听失败：socket 路径超 103 字节 \(kSockPath)"); return }
     unlink(kSockPath)
     let fd = socket(AF_UNIX, SOCK_STREAM, 0)
     if fd < 0 { return }
@@ -1071,18 +1233,26 @@ func startServer(_ handler: @escaping ([String]) -> Void) {
     src.setEventHandler {
         let c = accept(fd, nil, nil)
         if c < 0 { return }
+        // 循环读到对端关闭：单次 read 在大报文时会截断；1MB 上限防异常客户端撑爆内存
+        var data = Data()
         var buf = [UInt8](repeating: 0, count: 8192)
-        let n = read(c, &buf, buf.count)
+        while data.count <= 1_048_576 {
+            let n = read(c, &buf, buf.count)
+            if n <= 0 { break }
+            data.append(contentsOf: buf[0..<n])
+        }
         close(c)
-        if n <= 0 { return }
-        let paths = String(decoding: buf[0..<n], as: UTF8.self)
+        if data.isEmpty { return }
+        let paths = String(decoding: data, as: UTF8.self)
             .split(separator: "\n").map(String.init).filter { !$0.isEmpty }
-        if !paths.isEmpty {
-            trace("收到常驻请求 路径=\(paths.count) 个")
-            let sig = paths.sorted().joined(separator: "|")
+        // 与 pasteboard/CLI 入口同口径：只收真实存在的目录
+        let dirs = paths.filter { var d: ObjCBool = false; return FileManager.default.fileExists(atPath: $0, isDirectory: &d) && d.boolValue }
+        if !dirs.isEmpty {
+            trace("收到常驻请求 路径=\(dirs.count) 个（原始 \(paths.count) 条）")
+            let sig = dirs.sorted().joined(separator: "|")
             let (skip, why) = shouldIgnoreEvent(sig)
             if skip { trace("重复请求，已忽略：\(why)"); return }
-            handler(paths)
+            handler(dirs)
         }
     }
     src.resume()
@@ -1092,7 +1262,21 @@ func startServer(_ handler: @escaping ([String]) -> Void) {
 
 // MARK: - 入口
 
-let args = Array(CommandLine.arguments.dropFirst())
+var args = Array(CommandLine.arguments.dropFirst())
+// 测试专用：--cancel-ms N 起后台定时器，N 毫秒后置 Engine.cancel=true，
+// 复用 GUI 的同一取消通道，便于命令行实测判据4「中途停止」。缺省不启用，行为不变。
+var cancelAfterMs: Int? = nil
+if let ci = args.firstIndex(of: "--cancel-ms"), ci + 1 < args.count {
+    cancelAfterMs = Int(args[ci + 1])
+    args.remove(at: ci + 1)
+    args.remove(at: ci)
+}
+if let ms = cancelAfterMs, ms >= 0 {
+    Engine.cancel = false
+    DispatchQueue.global(qos: .userInitiated).asyncAfter(deadline: .now() + .milliseconds(ms)) {
+        Engine.cancel = true
+    }
+}
 if args.first == "--send" {
     // 服务脚本用：把路径发给已经在跑的常驻进程，成功就退出
     let paths = Array(args.dropFirst()).filter { !$0.hasPrefix("--") }
@@ -1122,22 +1306,29 @@ if args.first == "--list" {
 if args.first == "--count", args.count >= 3 {
     let deep = args[1] == "deep"
     let t = Engine.count(deep: deep, folders: Array(args.dropFirst(2)))
-    print("COUNT \(t)")
-    exit(0)
+    print("COUNT \(t)\(Engine.cancel ? " 已停止" : "")")
+    exit(Engine.cancel ? 2 : 0)
 }
 if args.first == "--apply", args.count >= 5 {
     let tag = args[1]
     let color = Int(args[2]) ?? 0
     let deep = args[3] == "deep"
     let res = Engine.apply(tag: tag, color: color, deep: deep, folders: Array(args.dropFirst(4)))
-    print("OK \(res.ok) SKIP \(res.skip) FAIL \(res.fail)")
-    exit(res.fail > 0 ? 1 : 0)
+    print("OK \(res.ok) SKIP \(res.skip) FAIL \(res.fail)\(Engine.cancel ? " 已停止" : "")")
+    exit(Engine.cancel ? 2 : (res.fail > 0 ? 1 : 0))
 }
 if args.first == "--clear", args.count >= 3 {
     let deep = args[1] == "deep"
     let res = Engine.clear(deep: deep, folders: Array(args.dropFirst(2)))
-    print("CLEAR ok \(res.ok) SKIP \(res.skip) FAIL \(res.fail)")
-    exit(res.fail > 0 ? 1 : 0)
+    print("CLEAR ok \(res.ok) SKIP \(res.skip) FAIL \(res.fail)\(Engine.cancel ? " 已停止" : "")")
+    exit(Engine.cancel ? 2 : (res.fail > 0 ? 1 : 0))
+}
+if args.first == "--remove", args.count >= 4 {
+    let name = args[1]
+    let deep = args[2] == "deep"
+    let res = Engine.removeTag(name: name, deep: deep, folders: Array(args.dropFirst(3)))
+    print("REMOVE ok \(res.ok) SKIP \(res.skip) FAIL \(res.fail)\(Engine.cancel ? " 已停止" : "")")
+    exit(Engine.cancel ? 2 : (res.fail > 0 ? 1 : 0))
 }
 if args.first == "--dry" {
     // 自检用：只构造面板不弹出
@@ -1245,6 +1436,7 @@ final class MenuBarEntry: NSObject {
     @objc func tagCurrentSelection() {
         let paths = MenuBarEntry.finderSelection()
         guard !paths.isEmpty else { NSSound.beep(); return }
+        guard Controller.active == nil else { NSSound.beep(); return }
         lastActivity = Date()
         anchorHintPath = paths.first
         Controller(folders: paths).run()
@@ -1253,11 +1445,12 @@ final class MenuBarEntry: NSObject {
     @objc func clearCurrentSelection() {
         let paths = MenuBarEntry.finderSelection()
         guard !paths.isEmpty else { NSSound.beep(); return }
+        guard Controller.active == nil else { NSSound.beep(); return }
         lastActivity = Date()
-        DispatchQueue.global().async {
-            let r = Engine.clear(deep: true, folders: paths)
-            trace("菜单栏清除完成 ok=\(r.ok) skip=\(r.skip) fail=\(r.fail)")
-        }
+        // 走与面板任务同一套流程：护栏、进度窗、停止钮、完成回执、cancel 复位一样不少
+        let c = Controller(folders: paths)
+        c.directClear = true
+        c.run()
     }
 
     @objc func quitApp() {
@@ -1310,6 +1503,20 @@ final class MenuBarEntry: NSObject {
 
 let app = NSApplication.shared
 app.setActivationPolicy(.accessory)
+// 单实例：socket 还在监听说明已有常驻，直接退出。
+// 必须放在挂菜单栏/注册服务之前：否则重复启动会瞬间双图标、服务端口被短命进程抢注
+func residentAlive() -> Bool {
+    guard kSockPath.utf8.count <= 103 else { return false }
+    let fd = socket(AF_UNIX, SOCK_STREAM, 0)
+    if fd < 0 { return false }
+    defer { close(fd) }
+    var addr = unixAddr(kSockPath)
+    let ok = withUnsafePointer(to: &addr) { p in
+        p.withMemoryRebound(to: sockaddr.self, capacity: 1) { connect(fd, $0, socklen_t(MemoryLayout<sockaddr_un>.size)) }
+    }
+    return ok == 0
+}
+if residentAlive() { trace("已有常驻实例，本进程退出"); exit(0) }
 MenuBarEntry.shared.install()
 let serviceHandler = ServiceHandler()
 app.delegate = serviceHandler
@@ -1326,25 +1533,14 @@ do {
         trace("服务端口注册失败 找不到 NSRegisterServicesProvider")
     }
 }
-// 单实例：socket 还在监听说明已有常驻，直接退出
-func residentAlive() -> Bool {
-    let fd = socket(AF_UNIX, SOCK_STREAM, 0)
-    if fd < 0 { return false }
-    defer { close(fd) }
-    var addr = unixAddr(kSockPath)
-    let ok = withUnsafePointer(to: &addr) { p in
-        p.withMemoryRebound(to: sockaddr.self, capacity: 1) { connect(fd, $0, socklen_t(MemoryLayout<sockaddr_un>.size)) }
-    }
-    return ok == 0
-}
-if residentAlive() { trace("已有常驻实例，本进程退出"); exit(0) }
 lastActivity = Date()
 startServer { paths in
     lastActivity = Date()
     anchorHintPath = paths.first
     Controller(folders: paths).run()
 }
-// 15 分钟没有请求就自己退，不留常驻内存
+// 365 天无请求才自退：菜单栏入口依赖常驻进程，idle 自退会让图标消失，故实际保持常驻；
+// 如需「15 分钟无请求回收内存」把阈值改为 900（run.sh 会在下次调用时自动冷启动）
 let watchdog = DispatchSource.makeTimerSource(queue: .main)
 watchdog.schedule(deadline: .now() + 30, repeating: 30)
 watchdog.setEventHandler {

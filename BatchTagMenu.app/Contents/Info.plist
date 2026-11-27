@@ -11,7 +11,7 @@
 	<key>CFBundleIconName</key>
 	<string>AppIcon</string>
 	<key>CFBundleIdentifier</key>
-	<string>com.batchtag.helper</string>
+	<string>com.zot.batchtag.helper</string>
 	<key>CFBundleName</key>
 	<string>批量打标签菜单</string>
 	<key>CFBundlePackageType</key>
