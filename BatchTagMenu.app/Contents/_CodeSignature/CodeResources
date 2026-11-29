@@ -6,15 +6,67 @@
 	<dict>
 		<key>Resources/AppIcon.icns</key>
 		<data>
-		LZX/5XD/ozkwujWa+9CiYLZOG0E=
+		yvLOG3nG+sZPfchZdd9IDW1v23U=
+		</data>
+		<key>Resources/AppIcon.icns.bak_20261125_141159</key>
+		<data>
+		pHwrXwT+0YIz2loDZ7WWTQe3KtU=
+		</data>
+		<key>Resources/AppIcon.icns.bak_20261125_141717</key>
+		<data>
+		wANy1N97zA9b4Ty711Kalif3EqM=
 		</data>
 		<key>Resources/Assets.car</key>
 		<data>
-		wmeiaTF8xK8Rd7THAjOvKHXz1LY=
+		vSvx5LqYFA1AovoPHGiCCFjI4cM=
+		</data>
+		<key>Resources/Assets.car.bak_20261125_141159</key>
+		<data>
+		o75IfiQhbV+jyf8+CyRWKJtxVgI=
+		</data>
+		<key>Resources/Assets.car.bak_20261125_141717</key>
+		<data>
+		OJ6UirfbzND3EuYucbsU2zgIfdM=
 		</data>
 		<key>Resources/MenuBarIcon.png</key>
 		<data>
 		uBZ7R+0XdtMiArUR0iUkTepSeXs=
+		</data>
+		<key>Resources/MenuBarTag.png</key>
+		<data>
+		9bP/qwaqCJz0McWkL8HVWLt6Amo=
+		</data>
+		<key>Resources/MenuBarTag@2x.png</key>
+		<data>
+		sxm0x+izaF3hNPIApeokK10i9Ak=
+		</data>
+		<key>Resources/MenuBarTag@3x.png</key>
+		<data>
+		KNyh/gFiUjmaD0FUFnYhvfUZxKc=
+		</data>
+		<key>Resources/MenuBarTagMono.png</key>
+		<data>
+		+d1XgrcYoX3WHf1/vx0lq/0uRKc=
+		</data>
+		<key>Resources/MenuBarTagMono@2x.png</key>
+		<data>
+		EEv57sSCX8IDOxxJw3FnLkDD3k8=
+		</data>
+		<key>Resources/MenuBarTagMono@3x.png</key>
+		<data>
+		ob4l3QYg67ARUllGKDqdAXPnX5g=
+		</data>
+		<key>Resources/备份_icon27/AppIcon_icon27.icns</key>
+		<data>
+		0GGk6N7KBFeafatz0J6r4ARgRpI=
+		</data>
+		<key>Resources/备份_icon27/MenuBarIcon_原向.png</key>
+		<data>
+		MZkTusHTFVGhxd6ikGBI7ZkP1pw=
+		</data>
+		<key>Resources/备份_icon40/AppIcon_icon40.icns</key>
+		<data>
+		3XY1XQ6XuCI7KspnUdxdDd3odPo=
 		</data>
 	</dict>
 	<key>files2</key>
@@ -23,14 +75,42 @@
 		<dict>
 			<key>hash2</key>
 			<data>
-			eirrXeN4pDqEt+JjVppJ1QdUBPDyBscWRRQb6VDywMg=
+			cpJuLmASNLitLwSp2icyIhDDm6OsV4QDt5KyWu5mF5A=
+			</data>
+		</dict>
+		<key>Resources/AppIcon.icns.bak_20261125_141159</key>
+		<dict>
+			<key>hash2</key>
+			<data>
+			OQs/XKUUx2Ks1Mg9nn30ghT28XtPmHk9ryrUqR69apQ=
+			</data>
+		</dict>
+		<key>Resources/AppIcon.icns.bak_20261125_141717</key>
+		<dict>
+			<key>hash2</key>
+			<data>
+			RPWd/Vom7x1aauzU0AVSnkv3acHOnXX/sTIxL2D29Bg=
 			</data>
 		</dict>
 		<key>Resources/Assets.car</key>
 		<dict>
 			<key>hash2</key>
 			<data>
-			w2i4MVb7yDjCbhllnhk7+7O36RWjI6X/ZMQi9od2Bx8=
+			ov05dNJPzUZMcJwKzZFmbQw6csOuCEszr2qm34TpAR0=
+			</data>
+		</dict>
+		<key>Resources/Assets.car.bak_20261125_141159</key>
+		<dict>
+			<key>hash2</key>
+			<data>
+			GtGzhOSjukq5U6iN9/cQslBXbNIvNdZVOJZ5FbaXm6Q=
+			</data>
+		</dict>
+		<key>Resources/Assets.car.bak_20261125_141717</key>
+		<dict>
+			<key>hash2</key>
+			<data>
+			/WjR6LezTyj+l4Qs90FSlOHgqwlF8N8ZPPKihzqT7pQ=
 			</data>
 		</dict>
 		<key>Resources/MenuBarIcon.png</key>
@@ -38,6 +118,69 @@
 			<key>hash2</key>
 			<data>
 			H0iA1VuBBwr9sBC7pSZdq7wPlBP3WVKxa5QdBwYvlNg=
+			</data>
+		</dict>
+		<key>Resources/MenuBarTag.png</key>
+		<dict>
+			<key>hash2</key>
+			<data>
+			zhpqKG1Zh5V14MUTtvvJwjNrEjTpcYoeCQLO5lAw3dE=
+			</data>
+		</dict>
+		<key>Resources/MenuBarTag@2x.png</key>
+		<dict>
+			<key>hash2</key>
+			<data>
+			4sWfEy7Z0egUyM+2VQVVKn6h3Hrojj/xUGDA5YtfPHw=
+			</data>
+		</dict>
+		<key>Resources/MenuBarTag@3x.png</key>
+		<dict>
+			<key>hash2</key>
+			<data>
+			5EfSWRVdlr454OKJ2RK2jISHpZreFmR6uroiqGPfSMc=
+			</data>
+		</dict>
+		<key>Resources/MenuBarTagMono.png</key>
+		<dict>
+			<key>hash2</key>
+			<data>
+			h6i7An9TQHZDiYG4O7PipJE6EfqHcrOKFgXLSL/Fa3o=
+			</data>
+		</dict>
+		<key>Resources/MenuBarTagMono@2x.png</key>
+		<dict>
+			<key>hash2</key>
+			<data>
+			65SMrow9X89imPgf86U7crG47g9HcctIoq4zDJjuDco=
+			</data>
+		</dict>
+		<key>Resources/MenuBarTagMono@3x.png</key>
+		<dict>
+			<key>hash2</key>
+			<data>
+			k66i9tOOl36VEZXjogvrDDcPfaEnjkWtH4OyxJFzV/s=
+			</data>
+		</dict>
+		<key>Resources/备份_icon27/AppIcon_icon27.icns</key>
+		<dict>
+			<key>hash2</key>
+			<data>
+			TP77yqyfs0xWuBS8Sy3tgn8wyIhSG6o4W0vJmF0z6q8=
+			</data>
+		</dict>
+		<key>Resources/备份_icon27/MenuBarIcon_原向.png</key>
+		<dict>
+			<key>hash2</key>
+			<data>
+			/DjyI4eswPgLQzW/DwRkwILoMhnXUtLcQuosoBevoig=
+			</data>
+		</dict>
+		<key>Resources/备份_icon40/AppIcon_icon40.icns</key>
+		<dict>
+			<key>hash2</key>
+			<data>
+			KvSGCxLjnNv/xp8/qzDc8kJnZrRwFQgxIk7oIM9o+EM=
 			</data>
 		</dict>
 	</dict>

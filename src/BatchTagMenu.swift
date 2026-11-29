@@ -3,6 +3,7 @@
 import AppKit
 import SQLite3
 import ApplicationServices
+import UserNotifications
 
 let kTagAttr = "com.apple.metadata:_kMDItemUserTags"
 let kLogPath = NSHomeDirectory() + "/Library/Logs/批量打标签.log"
@@ -63,7 +64,7 @@ enum TagStore {
         guard let data = try? JSONSerialization.data(withJSONObject: d, options: [.sortedKeys]) else { return }
         try? FileManager.default.createDirectory(atPath: (cachePath as NSString).deletingLastPathComponent,
                                                  withIntermediateDirectories: true)
-        try? data.write(to: URL(fileURLWithPath: cachePath))
+        try? data.write(to: URL(fileURLWithPath: cachePath), options: [.atomic]) // 审查修复(P3)：并发写不再留半个 JSON
     }
 
     /// 面板出现后再去刷颜色缓存，避免启动阶段抢磁盘
@@ -229,7 +230,8 @@ func finderRowAnchor() -> CGPoint? {
             let pr = Process()
             pr.executableURL = URL(fileURLWithPath: "/usr/bin/osascript")
             let escHint = hint.replacingOccurrences(of: "\\", with: "\\\\").replacingOccurrences(of: "\"", with: "\\\"")
-            pr.arguments = ["-e", "tell application \"Finder\" to reveal (POSIX file \"\(escHint)\" as alias)"]
+            // 审查修复(P1 2026-11-29)：包 2 秒超时，Finder 卡壳不再把主线程拖到 Apple 事件默认 120 秒
+            pr.arguments = ["-e", "with timeout of 2 seconds\ntell application \"Finder\" to reveal (POSIX file \"\(escHint)\" as alias)\nend timeout"]
             try? pr.run(); pr.waitUntilExit()
             usleep(120_000)
             trace("行不在视野，已让访达 reveal 该项")
@@ -295,8 +297,11 @@ enum Engine {
     }
 
     /// 目标：源文件夹本身；deep 时含所有子文件夹本身；两种模式都含各自范围内的文件
+    /// 审查修复(P1 2026-11-29)：触顶不再静默——lastHitCap 置位，完成弹窗明示「可能还有未处理项」
+    static var lastHitCap = false
     static func targets(root: String, deep: Bool) -> [String] {
         var out = [root]
+        lastHitCap = false
         var errs = 0
         let keys: Set<URLResourceKey> = [.isDirectoryKey, .isSymbolicLinkKey, .isPackageKey]
         // 根目录本身是包（如 .app）时与子级包同口径：只打根，不深入内部
@@ -304,7 +309,7 @@ enum Engine {
         // errorHandler 返回 true＝跳过这一条继续，别让一次读失败把整棵子树提前截断
         if !rootPkg, let en = FileManager.default.enumerator(at: URL(fileURLWithPath: root), includingPropertiesForKeys: Array(keys), options: [], errorHandler: { _, _ in errs += 1; return true }) {
             for case let u as URL in en {
-                if cancel || out.count >= maxPaths { break }
+                if cancel || out.count >= maxPaths { if !cancel { lastHitCap = true; trace("已达上限 \(maxPaths)，剩余目标未收录") }; break }
                 guard let rv = try? u.resourceValues(forKeys: keys), rv.isSymbolicLink != true else { continue }
                 if rv.isDirectory == true {
                     if deep { out.append(u.path) }
@@ -323,12 +328,13 @@ enum Engine {
         var n = 1
         var tick = 0
         var errs = 0
+        lastHitCap = false
         let keys: Set<URLResourceKey> = [.isDirectoryKey, .isSymbolicLinkKey, .isPackageKey]
         // 与 targets 同口径：根目录是包时只数根
         let rootPkg = (try? URL(fileURLWithPath: root).resourceValues(forKeys: [.isPackageKey]))?.isPackage == true
         if !rootPkg, let en = FileManager.default.enumerator(at: URL(fileURLWithPath: root), includingPropertiesForKeys: Array(keys), options: [], errorHandler: { _, _ in errs += 1; return true }) {
             for case let u as URL in en {
-                if n >= maxPaths || cancel { break }
+                if n >= maxPaths || cancel { if !cancel { lastHitCap = true }; break }
                 guard let rv = try? u.resourceValues(forKeys: keys), rv.isSymbolicLink != true else { continue }
                 if rv.isDirectory == true {
                     if deep { n += 1 }
@@ -1030,7 +1036,7 @@ end tell
         if res.fail > 0 {
             let a = NSAlert()
             a.messageText = "完成，但有 \(res.fail) 个没成功"
-            a.informativeText = "打上 \(res.ok) 个（文件夹也含在内），已存在跳过 \(res.skip) 个。\n\(colourText)\n\n失败明细已记在：\n\(kLogPath)"
+            a.informativeText = "打上 \(res.ok) 个（文件夹也含在内），已存在跳过 \(res.skip) 个。\(Engine.lastHitCap ? "\n⚠️ 已达处理上限 \(Engine.maxPaths)，可能还有未处理项。" : "")\n\(colourText)\n\n失败明细已记在：\n\(kLogPath)"
             a.runModal()
         } else {
             let esc = { (s: String) -> String in s.replacingOccurrences(of: "\\", with: "\\\\").replacingOccurrences(of: "\"", with: "\\\"") }
@@ -1107,7 +1113,7 @@ end tell
                 if stopped {
                     let a = NSAlert()
                     a.messageText = "已停止"
-                    a.informativeText = "处理到一半被停止：已改 \(res.ok) 个、跳过 \(res.skip) 个、失败 \(res.fail) 个。"
+                    a.informativeText = "处理到一半被停止：已改 \(res.ok) 个、跳过 \(res.skip) 个、失败 \(res.fail) 个。\(Engine.lastHitCap ? "\n⚠️ 已达处理上限 \(Engine.maxPaths)，可能还有未处理项。" : "")"
                     a.runModal()
                     return
                 }
@@ -1122,7 +1128,7 @@ end tell
             if res.fail > 0 {
                 let a = NSAlert()
                 a.messageText = "清除完成，但有 \(res.fail) 个没成功"
-                a.informativeText = "清掉 \(res.ok) 个，本来没有标签 \(res.skip) 个。\n失败明细已记在：\n\(kLogPath)"
+                a.informativeText = "清掉 \(res.ok) 个，本来没有标签 \(res.skip) 个。\(Engine.lastHitCap ? "\n⚠️ 已达处理上限 \(Engine.maxPaths)，可能还有未处理项。" : "")\n失败明细已记在：\n\(kLogPath)"
                 a.runModal()
             } else {
                 let script = "display notification \"清掉 \(res.ok) 个，本来没有标签 \(res.skip) 个\" with title \"标签已清除\""
@@ -1205,6 +1211,9 @@ func sendToServer(_ paths: [String]) -> Bool {
         }
     }
     if r != 0 { return false }
+    // 审查修复(P3 2026-11-29)：服务端读完大报文即 close，客户端继续写会吃 SIGPIPE 直接杀进程
+    var nosig: Int32 = 1
+    setsockopt(fd, SOL_SOCKET, SO_NOSIGPIPE, &nosig, socklen_t(MemoryLayout<Int32>.size))
     // 循环写完整报文：单次 write 在大报文（路径多/长）时可能只写一部分
     let bytes = Array((paths.joined(separator: "\n") + "\n").utf8)
     var sent = 0
@@ -1233,26 +1242,36 @@ func startServer(_ handler: @escaping ([String]) -> Void) {
     src.setEventHandler {
         let c = accept(fd, nil, nil)
         if c < 0 { return }
-        // 循环读到对端关闭：单次 read 在大报文时会截断；1MB 上限防异常客户端撑爆内存
-        var data = Data()
-        var buf = [UInt8](repeating: 0, count: 8192)
-        while data.count <= 1_048_576 {
-            let n = read(c, &buf, buf.count)
-            if n <= 0 { break }
-            data.append(contentsOf: buf[0..<n])
-        }
-        close(c)
-        if data.isEmpty { return }
-        let paths = String(decoding: data, as: UTF8.self)
-            .split(separator: "\n").map(String.init).filter { !$0.isEmpty }
-        // 与 pasteboard/CLI 入口同口径：只收真实存在的目录
-        let dirs = paths.filter { var d: ObjCBool = false; return FileManager.default.fileExists(atPath: $0, isDirectory: &d) && d.boolValue }
-        if !dirs.isEmpty {
-            trace("收到常驻请求 路径=\(dirs.count) 个（原始 \(paths.count) 条）")
-            let sig = dirs.sorted().joined(separator: "|")
-            let (skip, why) = shouldIgnoreEvent(sig)
-            if skip { trace("重复请求，已忽略：\(why)"); return }
-            handler(dirs)
+        // 审查修复(P0 2026-11-29)：读报文挪后台队列＋收包 2 秒超时＋SO_NOSIGPIPE，
+        // 客户端不发数据/慢滴漏/提前断开都不再冻死主线程
+        var nosig: Int32 = 1
+        setsockopt(c, SOL_SOCKET, SO_NOSIGPIPE, &nosig, socklen_t(MemoryLayout<Int32>.size))
+        var tv = timeval(tv_sec: 2, tv_usec: 0)
+        setsockopt(c, SOL_SOCKET, SO_RCVTIMEO, &tv, socklen_t(MemoryLayout<timeval>.size))
+        DispatchQueue.global(qos: .utility).async {
+            // 循环读到对端关闭：单次 read 在大报文时会截断；1MB 上限防异常客户端撑爆内存
+            var data = Data()
+            var buf = [UInt8](repeating: 0, count: 8192)
+            while data.count <= 1_048_576 {
+                let n = read(c, &buf, buf.count)
+                if n <= 0 { break }
+                data.append(contentsOf: buf[0..<n])
+            }
+            close(c)
+            if data.isEmpty { return }
+            let paths = String(decoding: data, as: UTF8.self)
+                .split(separator: "\n").map(String.init).filter { !$0.isEmpty }
+            DispatchQueue.main.async {
+                // 与 pasteboard/CLI 入口同口径：只收真实存在的目录
+                let dirs = paths.filter { var d: ObjCBool = false; return FileManager.default.fileExists(atPath: $0, isDirectory: &d) && d.boolValue }
+                if !dirs.isEmpty {
+                    trace("收到常驻请求 路径=\(dirs.count) 个（原始 \(paths.count) 条）")
+                    let sig = dirs.sorted().joined(separator: "|")
+                    let (skip, why) = shouldIgnoreEvent(sig)
+                    if skip { trace("重复请求，已忽略：\(why)"); return }
+                    handler(dirs)
+                }
+            }
         }
     }
     src.resume()
@@ -1377,24 +1396,112 @@ final class ServiceHandler: NSObject, NSApplicationDelegate {
 }
 
 
+/// 菜单栏下方浮层提示：不依赖通知权限，自带 App 图标
+final class ToastWindow {
+    private static var panel: NSPanel?
+
+    static func show(title: String, body: String) {
+        dismiss()
+        let w: CGFloat = 330, h: CGFloat = 78
+        let p = NSPanel(contentRect: NSRect(x: 0, y: 0, width: w, height: h),
+                        styleMask: [.borderless, .nonactivatingPanel],
+                        backing: .buffered, defer: false)
+        p.level = .statusBar
+        p.isOpaque = false
+        p.backgroundColor = .clear
+        p.hasShadow = true
+        p.ignoresMouseEvents = true
+        p.collectionBehavior = [.canJoinAllSpaces, .fullScreenAuxiliary]
+
+        let bg = NSVisualEffectView(frame: NSRect(x: 0, y: 0, width: w, height: h))
+        bg.material = .popover
+        bg.blendingMode = .behindWindow
+        bg.state = .active
+        bg.wantsLayer = true
+        bg.layer?.cornerRadius = 12
+        bg.layer?.masksToBounds = true
+
+        let icon = NSImageView(frame: NSRect(x: 14, y: (h - 34) / 2, width: 34, height: 34))
+        icon.image = NSApp.applicationIconImage
+        icon.imageScaling = .scaleProportionallyUpOrDown
+        bg.addSubview(icon)
+
+        let t = NSTextField(labelWithString: title)
+        t.font = .systemFont(ofSize: 13, weight: .semibold)
+        t.lineBreakMode = .byTruncatingTail
+        t.frame = NSRect(x: 58, y: h - 42, width: w - 72, height: 18)
+        bg.addSubview(t)
+
+        let b = NSTextField(labelWithString: body)
+        b.font = .systemFont(ofSize: 11)
+        b.textColor = .secondaryLabelColor
+        b.lineBreakMode = .byTruncatingTail
+        b.frame = NSRect(x: 58, y: h - 62, width: w - 72, height: 16)
+        bg.addSubview(b)
+
+        p.contentView = bg
+
+        if let btn = MenuBarEntry.shared.item?.button, let win = btn.window {
+            let r = win.convertToScreen(btn.convert(btn.bounds, to: nil))
+            p.setFrameOrigin(NSPoint(x: r.midX - w / 2, y: r.minY - h - 6))
+        } else if let sc = NSScreen.main {
+            p.setFrameOrigin(NSPoint(x: sc.frame.midX - w / 2, y: sc.frame.maxY - h - 40))
+        }
+        p.alphaValue = 0
+        p.orderFrontRegardless()
+        NSAnimationContext.runAnimationGroup { ctx in
+            ctx.duration = 0.15
+            p.animator().alphaValue = 1
+        }
+        panel = p
+        // 审查修复(P3 2026-11-29)：连弹两次时旧定时器不得提前关掉新 toast
+        DispatchQueue.main.asyncAfter(deadline: .now() + 2.8) { if panel === p { dismiss() } }
+    }
+
+    static func dismiss() {
+        guard let p = panel else { return }
+        panel = nil
+        NSAnimationContext.runAnimationGroup({ ctx in
+            ctx.duration = 0.25
+            p.animator().alphaValue = 0
+        }, completionHandler: { p.orderOut(nil) })
+    }
+}
+
 final class MenuBarEntry: NSObject {
     var item: NSStatusItem?
     static let shared = MenuBarEntry()
+
+    /// 逐档加载 @1x/@2x/@3x，交给系统按当前屏幕挑选，18pt 下不发虚
+    static func loadMenuBarTag() -> NSImage? {
+        let img = NSImage(size: NSSize(width: 18, height: 18))
+        var loaded = false
+        for name in ["MenuBarTag", "MenuBarTag@2x", "MenuBarTag@3x"] {
+            guard let u = Bundle.main.url(forResource: name, withExtension: "png"),
+                  let d = try? Data(contentsOf: u),
+                  let rep = NSBitmapImageRep(data: d) else { continue }
+            rep.size = NSSize(width: 18, height: 18)
+            img.addRepresentation(rep)
+            loaded = true
+        }
+        return loaded ? img : nil
+    }
 
     func install() {
         let it = NSStatusBar.system.statusItem(withLength: NSStatusItem.squareLength)
         if let b = it.button {
             var img: NSImage? = nil
-            if let u = Bundle.main.url(forResource: "MenuBarIcon", withExtension: "png"),
-               let custom = NSImage(contentsOf: u) {
+            // 菜单栏图标：单独一枚标签（与 App 图标同形同色），多倍图逐档加载，避免缩放糊
+            if let custom = MenuBarEntry.loadMenuBarTag() {
                 img = custom
+                img?.isTemplate = false      // 保留亮蓝，不跟随系统单色化
             } else {
                 let cfg = NSImage.SymbolConfiguration(pointSize: 15, weight: .medium)
                 img = NSImage(systemSymbolName: "tag.fill", accessibilityDescription: "批量打标签")?
                     .withSymbolConfiguration(cfg)
+                img?.isTemplate = true
             }
             img?.size = NSSize(width: 18, height: 18)
-            img?.isTemplate = true
             b.image = img
             b.target = self
             b.action = #selector(onClick(_:))
@@ -1409,6 +1516,9 @@ final class MenuBarEntry: NSObject {
             self.menu = m
         }
         item = it
+        if ProcessInfo.processInfo.environment["BATCHTAG_SELFTEST"] == "1" {
+            DispatchQueue.main.asyncAfter(deadline: .now() + 1.0) { Self.notifyNoSelection() }
+        }
         trace("菜单栏图标已挂上")
     }
 
@@ -1433,9 +1543,16 @@ final class MenuBarEntry: NSObject {
         m.popUp(positioning: nil, at: NSPoint(x: 0, y: sender.bounds.height + 4), in: sender)
     }
 
+    /// 无选中时用系统通知给出明确提示，而不是只响一声
+    private static func notifyNoSelection() {
+        ToastWindow.show(title: "尚未选择文件夹",
+                         body: "请先在访达里选中文件夹，再点菜单栏图标")
+        NSSound.beep()
+    }
+
     @objc func tagCurrentSelection() {
         let paths = MenuBarEntry.finderSelection()
-        guard !paths.isEmpty else { NSSound.beep(); return }
+        guard !paths.isEmpty else { Self.notifyNoSelection(); return }
         guard Controller.active == nil else { NSSound.beep(); return }
         lastActivity = Date()
         anchorHintPath = paths.first
@@ -1444,7 +1561,7 @@ final class MenuBarEntry: NSObject {
 
     @objc func clearCurrentSelection() {
         let paths = MenuBarEntry.finderSelection()
-        guard !paths.isEmpty else { NSSound.beep(); return }
+        guard !paths.isEmpty else { Self.notifyNoSelection(); return }
         guard Controller.active == nil else { NSSound.beep(); return }
         lastActivity = Date()
         // 走与面板任务同一套流程：护栏、进度窗、停止钮、完成回执、cancel 复位一样不少
@@ -1481,6 +1598,7 @@ final class MenuBarEntry: NSObject {
             }
         }
         let src = """
+        with timeout of 2 seconds
         tell application "Finder"
             set out to ""
             repeat with f in (selection as alias list)
@@ -1488,6 +1606,7 @@ final class MenuBarEntry: NSObject {
             end repeat
             return out
         end tell
+        end timeout
         """
         let pr = Process()
         pr.executableURL = URL(fileURLWithPath: "/usr/bin/osascript")

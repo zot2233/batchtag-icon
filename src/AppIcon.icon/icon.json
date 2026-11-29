@@ -1,26 +1,41 @@
 {
   "color-space-for-untagged-svg-colors" : "display-p3",
   "fill" : {
-    "solid" : "srgb:1.00000,1.00000,1.00000,1.00000"
+    "solid" : "extended-srgb:1.00000,1.00000,1.00000,1.00000"
   },
   "groups" : [
     {
-      "blur-material" : null,
       "layers" : [
         {
-          "blend-mode" : "normal",
+          "blend-mode-specializations" : [
+            {
+              "appearance" : "tinted",
+              "value" : "darken"
+            }
+          ],
           "glass-specializations" : [
             {
               "value" : false
             },
             {
-              "appearance" : "tinted",
+              "appearance" : "light",
               "value" : false
             }
           ],
-          "image-name" : "l_tag.png",
+          "image-name-specializations" : [
+            {
+              "value" : "l_tag.png"
+            },
+            {
+              "appearance" : "dark",
+              "value" : "d_tag.png"
+            },
+            {
+              "appearance" : "tinted",
+              "value" : "m_tag.png"
+            }
+          ],
           "name" : "tag",
-          "opacity" : 1,
           "position" : {
             "scale" : 1,
             "translation-in-points" : [
@@ -30,11 +45,29 @@
           }
         },
         {
-          "glass" : false,
-          "hidden" : false,
-          "image-name" : "l_folder.png",
-          "name" : "folder",
-          "opacity" : 1,
+          "glass-specializations" : [
+            {
+              "value" : false
+            },
+            {
+              "appearance" : "light",
+              "value" : false
+            }
+          ],
+          "image-name-specializations" : [
+            {
+              "value" : "l_folder_front.png"
+            },
+            {
+              "appearance" : "dark",
+              "value" : "d_folder_front.png"
+            },
+            {
+              "appearance" : "tinted",
+              "value" : "m_folder_front.png"
+            }
+          ],
+          "name" : "folder_front",
           "position" : {
             "scale" : 1,
             "translation-in-points" : [
@@ -44,11 +77,61 @@
           }
         },
         {
-          "glass" : false,
-          "hidden" : false,
-          "image-name" : "l_card.png",
+          "glass-specializations" : [
+            {
+              "value" : false
+            },
+            {
+              "appearance" : "light",
+              "value" : false
+            }
+          ],
+          "image-name-specializations" : [
+            {
+              "value" : "l_folder_back.png"
+            },
+            {
+              "appearance" : "dark",
+              "value" : "d_folder_back.png"
+            },
+            {
+              "appearance" : "tinted",
+              "value" : "m_folder_back.png"
+            }
+          ],
+          "name" : "folder_back",
+          "position" : {
+            "scale" : 1,
+            "translation-in-points" : [
+              0,
+              0
+            ]
+          }
+        },
+        {
+          "glass-specializations" : [
+            {
+              "value" : false
+            },
+            {
+              "appearance" : "light",
+              "value" : false
+            }
+          ],
+          "image-name-specializations" : [
+            {
+              "value" : "l_card.png"
+            },
+            {
+              "appearance" : "dark",
+              "value" : "d_card.png"
+            },
+            {
+              "appearance" : "tinted",
+              "value" : "m_card.png"
+            }
+          ],
           "name" : "card",
-          "opacity" : 1,
           "position" : {
             "scale" : 1,
             "translation-in-points" : [
@@ -62,19 +145,16 @@
       "name" : "内容",
       "shadow" : {
         "kind" : "neutral",
-        "opacity" : 0.22
+        "opacity" : 0.35
       },
-      "specular" : true,
+      "specular" : false,
       "translucency" : {
-        "enabled" : true,
-        "value" : 0.1
+        "enabled" : false,
+        "value" : 0
       }
     }
   ],
   "supported-platforms" : {
-    "circles" : [
-      "watchOS"
-    ],
     "squares" : "shared"
   }
 }
