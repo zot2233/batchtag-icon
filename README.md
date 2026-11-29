@@ -4,32 +4,23 @@
 
 ## 当前版本
 
-- 版本 **2.2**（CFBundleVersion 22），2026-11-29
-- 图标三修＋审查修复批：详见下表与 Release 说明
+- 版本 **2.3**（CFBundleVersion 23），2026-11-29
+- v2.3 三件事：无选中提示玻璃化（NSGlassEffectView 圆角 26）／文件夹层换底（Tahoe IconServices 渲染稿，弃遗留 icns）／代码审查修复 7 项
 - `src/BatchTagMenu.swift` 约 1600 行；仓库内 `.app` 与本机安装版同源，arm64 ad-hoc 签名
 
-### 2.2 改动明细
+### 2.3 改动明细
 
-**图标（Icon Composer 管线，mkfolder_v3.py → Assets3 → actool）**
+**无选中提示玻璃化**：ToastWindow 底材 NSVisualEffectView(.popover)+圆角12 → **NSGlassEffectView(.regular)+圆角 26**（与选择框同官方件、macOS 26+ Liquid Glass）。留痕探针：`无选中提示触发`/`toast已显示 frame=…`（~/Library/Logs/批量打标签.log）；SELFTEST 自检延迟 3s（BATCHTAG_SELFTEST=1 时触发一次）。
 
-| 项 | 改前 | 改后 | 验证 |
-|---|---|---|---|
-| 文件夹底部竖纹 | 去带函数单行下拉复制，列间梯度 0.267 | 函数废除、系统 CoreTypes 原图直用（iconutil 比对逐字节一致） | 梯度 0.052，512/1024 渲染目检无纹 |
-| 左右下角残边 | 透明区 RGB 渗色进抗锯齿边 | 同上，随重绘废除 | 渗色像素 0 |
-| mono 标签可读性 | 近白 (232,232,236) 糊在浅灰文件夹上 | 中灰 (123,124,128) | 与文件夹灰对比 Δ≈79 |
-| 标签选择框等比 | 手画阴影(blur8/+7px/16%)撑大图层边界 349×358 | 阴影交给 icon.json 组阴影(neutral 0.35)，图层=精灵 338×346 | 边界与标签一致 |
-| 标签颜色 | 反复变动 | 浅/深定稿系统蓝族 0x0A84FF/0x5EC8FF | 资产实测精确命中 |
+**文件夹层换底**：源图从 CoreTypes GenericFolderIcon.icns（遗留平面稿，含纸堆层线）换为 **IconServices 现场渲染的现代 Tahoe 形状**（NSWorkspace.icon(forFile:) 1024 直渲，AppKit 烘焙投影清理：核心膨胀 2px 外归零、保留贴边 AA）。旧稿留档 `src/sys_folder_original_1024.png`，新稿 `src/sys_folder_tahoe_1024.png`。Tahoe 底竖纹指标 0.0。
 
-**代码审查修复（审查 12 项发现，本版修 7 项）**
+**标签白纸条试验（已移除）**：曾按 Finder 实拍烘入白纸条（前兜上沿探出），收口时移除——最终稿为无纸 Tahoe 形状；实现保留在 git 历史。
 
-- P0：socket 收包在主队列阻塞 read——任何客户端不发数据即冻死全 app；改后台队列＋2 秒收包超时＋SO_NOSIGPIPE
-- P1：reveal 与菜单栏取选中的 osascript 包 `with timeout of 2 seconds`（原可挂 120 秒）
-- P1：目标枚举触顶 120,000 不再静默——完成弹窗明示「可能还有未处理项」
-- P3：toast 连弹旧定时器误关、颜色缓存原子写、客户端 SIGPIPE 防杀、生成脚本死参清理
+**代码审查修复（12 项发现修 7 项）**：P0 socket 收包阻塞主线程（后台队列+2s 收包超时+SO_NOSIGPIPE）；P1 osascript 包 2 秒超时×2；P1 枚举触顶 120,000 明示；P3 toast 定时器误关/缓存原子写/SIGPIPE/脚本死参。
 
-**已知未修（随下版）**：双启动 TOCTOU、透明像素预乘处理、osascript 主线程等待重构、自动化权限被拒的独立提示、多处主线程 usleep 重构。
+**已知未修（随下版）**：双启动 TOCTOU、透明像素预乘、osascript 主线程等待重构、授权被拒独立提示、主线程 usleep 重构。
 
-**验证**：尺寸阶梯 16/32/64/128/256/512/1024 × 三外观全渲染；ad-hoc 验签 OK；本机常驻实测。
+**验证**：尺寸阶梯 16–1024 × 三外观；颜色 Counter 实测（浅 0x0A84FF/深 0x5EC8FF/mono 123,124,128/白纸条试验另计）；竖纹 0.267→0.0（Tahoe 底）；ad-hoc 验签 OK；本机 27.2 常驻实测含真实菜单栏点击触发 toast。
 
 ## What it does
 

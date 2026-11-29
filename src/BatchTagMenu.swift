@@ -1413,33 +1413,32 @@ final class ToastWindow {
         p.ignoresMouseEvents = true
         p.collectionBehavior = [.canJoinAllSpaces, .fullScreenAuxiliary]
 
-        let bg = NSVisualEffectView(frame: NSRect(x: 0, y: 0, width: w, height: h))
-        bg.material = .popover
-        bg.blendingMode = .behindWindow
-        bg.state = .active
-        bg.wantsLayer = true
-        bg.layer?.cornerRadius = 12
-        bg.layer?.masksToBounds = true
+        // 玻璃提示（规格批准 2026-11-29）：官方 NSGlassEffectView（与选择框同件），天气组件同款圆角 26
+        let glass = NSGlassEffectView(frame: NSRect(x: 0, y: 0, width: w, height: h))
+        glass.style = .regular
+        glass.cornerRadius = 26
+        let content = NSView(frame: NSRect(x: 0, y: 0, width: w, height: h))
+        glass.contentView = content
 
         let icon = NSImageView(frame: NSRect(x: 14, y: (h - 34) / 2, width: 34, height: 34))
         icon.image = NSApp.applicationIconImage
         icon.imageScaling = .scaleProportionallyUpOrDown
-        bg.addSubview(icon)
+        content.addSubview(icon)
 
         let t = NSTextField(labelWithString: title)
         t.font = .systemFont(ofSize: 13, weight: .semibold)
         t.lineBreakMode = .byTruncatingTail
         t.frame = NSRect(x: 58, y: h - 42, width: w - 72, height: 18)
-        bg.addSubview(t)
+        content.addSubview(t)
 
         let b = NSTextField(labelWithString: body)
         b.font = .systemFont(ofSize: 11)
         b.textColor = .secondaryLabelColor
         b.lineBreakMode = .byTruncatingTail
         b.frame = NSRect(x: 58, y: h - 62, width: w - 72, height: 16)
-        bg.addSubview(b)
+        content.addSubview(b)
 
-        p.contentView = bg
+        p.contentView = glass
 
         if let btn = MenuBarEntry.shared.item?.button, let win = btn.window {
             let r = win.convertToScreen(btn.convert(btn.bounds, to: nil))
@@ -1454,6 +1453,7 @@ final class ToastWindow {
             p.animator().alphaValue = 1
         }
         panel = p
+        trace("toast已显示 frame=\(p.frame) glass圆角26")
         // 审查修复(P3 2026-11-29)：连弹两次时旧定时器不得提前关掉新 toast
         DispatchQueue.main.asyncAfter(deadline: .now() + 2.8) { if panel === p { dismiss() } }
     }
@@ -1517,7 +1517,8 @@ final class MenuBarEntry: NSObject {
         }
         item = it
         if ProcessInfo.processInfo.environment["BATCHTAG_SELFTEST"] == "1" {
-            DispatchQueue.main.asyncAfter(deadline: .now() + 1.0) { Self.notifyNoSelection() }
+            // 2026-11-29：自检延迟 1s→3s，留出外部连拍捕获 toast 的窗口
+            DispatchQueue.main.asyncAfter(deadline: .now() + 3.0) { Self.notifyNoSelection() }
         }
         trace("菜单栏图标已挂上")
     }
@@ -1543,8 +1544,9 @@ final class MenuBarEntry: NSObject {
         m.popUp(positioning: nil, at: NSPoint(x: 0, y: sender.bounds.height + 4), in: sender)
     }
 
-    /// 无选中时用系统通知给出明确提示，而不是只响一声
+    /// 无选中时用玻璃 toast 给出明确提示，而不是只响一声
     private static func notifyNoSelection() {
+        trace("无选中提示触发")
         ToastWindow.show(title: "尚未选择文件夹",
                          body: "请先在访达里选中文件夹，再点菜单栏图标")
         NSSound.beep()

@@ -7,11 +7,11 @@ C = 1024
 OUT = "Assets3"
 os.makedirs(OUT, exist_ok=True)
 
-# 系统原生文件夹原图（GenericFolderIcon 1024），自带浅蓝渐变/白条/圆角
-# 2026-11-29 诊断：本文件与 CoreTypes GenericFolderIcon.icns 的 ic10 块逐字节一致。
-# 底部细纹为系统自带；deband 单行下拉会制造竖向条纹+角部渗色，已废除，禁再抹。
-FOLDER = Image.open("sys_folder_original_1024.png").convert("RGBA")
-# 缩放系统原图到参考留白比例（左右各 29/226 ≈ 0.128），避免 squircle 裁切
+# 文件夹底：IconServices 现场渲染的现代 Tahoe 形状（2026-11-29 用户批准换底）
+# 来源：NSWorkspace.icon(forFile:) 1024 直渲；烘焙投影已清理（仅保留 2px 贴边抗锯齿）
+# 旧 CoreTypes icns（sys_folder_original_1024.png）为系统已弃用的遗留稿，留档不再使用
+FOLDER = Image.open("sys_folder_tahoe_1024.png").convert("RGBA")
+# 缩放到参考留白比例，避免 squircle 裁切
 _orig = FOLDER
 _ys, _xs = np.where(np.array(_orig)[:, :, 3] > 200)
 _ow = _xs.max() - _xs.min() + 1
@@ -79,7 +79,7 @@ def save(prefix, card_rgb, folder, tag_color, mode="light"):
     im = Image.new("RGBA", (C, C), tuple(card_rgb) + (255,))
     im.save(f"{OUT}/{prefix}card.png")
     # light 只保存保持宽高比缩放后的系统原图；dark/mono 才进入 recolor。
-    folder_image = folder if mode == "light" else recolor(folder, mode)
+    folder_image = folder.copy() if mode == "light" else recolor(folder, mode)
     folder_image.save(f"{OUT}/{prefix}folder_back.png")
     Image.new("RGBA", (C, C), (0, 0, 0, 0)).save(f"{OUT}/{prefix}folder_front.png")
     make_tag(tag_color).save(f"{OUT}/{prefix}tag.png")
@@ -103,10 +103,9 @@ def save_previews():
         print("crop bbox", bbox, "size", (bbox[2] - bbox[0], bbox[3] - bbox[1]))
 
 
-# 浅色/深色：标签色已锁定（用户 2026-11-29 定稿系统蓝族；灰蓝试验作废）
+# 浅色/深色/单色：标签色保持锁定；用户 2026-11-29 要求移除白纸条
 save("l_", (255, 255, 255), FOLDER, (0x0A, 0x84, 0xFF))
 save("d_", (0x1C, 0x1C, 0x1E), FOLDER, (0x5E, 0xC8, 0xFF), "dark")
-# 单色：系统原图 + 中灰标签（123,124,128＝旧灰蓝亮度映射，浅灰文件夹上可读；2026-11-29 可读性优化，原近白 0xE8E8EC）
 save("m_", (0x20, 0x20, 0x22), FOLDER, (123, 124, 128), "mono")
 
 save_previews()

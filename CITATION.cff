@@ -3,7 +3,7 @@ message: "If you use this software, please cite it as below."
 title: "批量打标签 — macOS Finder Batch Tagging Menu Bar Tool"
 authors:
   - family-names: "zot"
-version: 2.2
+version: 2.3
 date-released: 2026-11-27
 url: "https://github.com/zot2233/batchtag-icon"
 license: MIT
